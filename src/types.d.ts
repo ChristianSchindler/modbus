@@ -224,7 +224,7 @@ export interface Options {
         enableSanitization?: boolean;
         /** TCP, SSL, UDP: accept a response with any transaction ID, for devices that do not echo it (issue #829) */
         ignoreTransactionId?: boolean;
-        /** TCP, SSL, UDP master: a timeout fails only its request, the connection stays open (issue #832) */
+        /** TCP, SSL, UDP, serial master: a timeout fails only its request, the connection stays open (issue #832) */
         keepConnectionOnTimeout?: boolean;
 
         // Only for slave — read-notify feature
@@ -382,8 +382,8 @@ export interface ModbusParameters {
      */
     ignoreTransactionId?: boolean | 'true';
     /**
-     * TCP, SSL, UDP master: a timeout fails only its request, the connection stays open. For gateways with
-     * several devices behind them, where one device does not answer for a while (issue #832). The
+     * TCP, SSL, UDP, serial master: a timeout fails only its request, the connection stays open. For gateways or
+     * a serial bus with several devices, where one device does not answer for a while (issue #832). The
      * connection is still closed on a socket error and when no device answers anymore. Has no effect
      * together with `ignoreTransactionId`: then a late answer could be taken for the next request.
      */
@@ -523,7 +523,7 @@ export interface ModbusParametersTyped extends ModbusParameters {
     enableSanitization?: boolean;
     /** TCP, SSL, UDP master: accept a response with any transaction ID, for devices that do not echo it */
     ignoreTransactionId?: boolean | 'true';
-    /** TCP, SSL, UDP master: a timeout fails only its request, the connection stays open (issue #832) */
+    /** TCP, SSL, UDP, serial master: a timeout fails only its request, the connection stays open (issue #832) */
     keepConnectionOnTimeout?: boolean | 'true';
 
     // Slave mode — read-notify feature

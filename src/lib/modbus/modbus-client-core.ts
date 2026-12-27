@@ -178,8 +178,8 @@ export default abstract class ModbusClientCore extends EventEmitter {
      */
     protected checkUnitId = true;
     /**
-     * A timeout fails only its request, the connection stays open (issue #832). Only safe where the
-     * transaction ID drops a late answer to the timed out request (TCP, SSL, UDP).
+     * A timeout fails only its request, the connection stays open (issue #832). Only safe where a late answer to
+     * the timed out request is dropped: by its transaction ID (TCP, SSL, UDP) or by waiting for it (serial).
      */
     private readonly keepConnectionOnTimeout: boolean;
     /** Units that timed out since the last response, see `TrashedRequestInfo.silentUnits` */
@@ -191,7 +191,7 @@ export default abstract class ModbusClientCore extends EventEmitter {
         logger: ioBroker.Logger;
         timeout?: number;
         deviceTimeouts?: { [unitId: number]: { timeout?: number; waitTime?: number } };
-        /** A timeout fails only its request, the connection stays open. Only for TCP, SSL and UDP (issue #832) */
+        /** A timeout fails only its request, the connection stays open. Not for RTU over TCP (issue #832) */
         keepConnectionOnTimeout?: boolean;
     }) {
         super();
@@ -274,7 +274,9 @@ export default abstract class ModbusClientCore extends EventEmitter {
                     info.silentUnits = [...this.silentUnits];
                     this.log.warn(`Request timed out after ${timeout} ms, keeping the connection: ${description}`);
                     this.emit('requestTimeout', info);
-                    if (this.inState('waiting')) {
+                    if (this.checkUnitId) {
+                        this.#waitForLateAnswer(Math.min(timeout, MAX_LATE_ANSWER_TIME));
+                    } else if (this.inState('waiting')) {
                         this.setState('ready');
                     }
                     return;
@@ -290,9 +292,10 @@ export default abstract class ModbusClientCore extends EventEmitter {
     };
 
     /**
-     * Serial and RTU over TCP have no transaction ID: a late answer to a probe would be taken for the answer to the
-     * next request, and every following answer for the one after it. So the next request waits until the answer came
-     * (it is dropped then) or `time` is over. After any other timeout the connection is opened again instead.
+     * Serial and RTU over TCP have no transaction ID: a late answer would be taken for the answer to the next
+     * request, and every following answer for the one after it. So the next request waits until the answer came
+     * (it is dropped then) or `time` is over. Used after a probe and with `keepConnectionOnTimeout`, after any other
+     * timeout the connection is opened again instead.
      */
     #waitForLateAnswer(time: number): void {
         this.lateAnswerTimer = setTimeout(() => this.#endLateAnswer(), time);
@@ -313,6 +316,8 @@ export default abstract class ModbusClientCore extends EventEmitter {
             clearTimeout(this.lateAnswerTimer);
             this.lateAnswerTimer = null;
         }
+        // Every unit gets a new chance: otherwise the first timeout on the next connection would close it again
+        this.silentUnits.clear();
         // The socket is gone, so any in-flight or queued request can never be answered. Reject them all (instead
         // of leaving their promises pending forever) so callers - e.g. a block-read retry - react promptly.
         const reject = (request: ModbusRequest): void => {

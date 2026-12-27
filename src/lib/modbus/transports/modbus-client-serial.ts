@@ -42,6 +42,7 @@ export default class ModbusClientSerial extends ModbusClientCore {
         logger: ioBroker.Logger;
         timeout?: number;
         deviceTimeouts?: { [unitId: number]: { timeout?: number; waitTime?: number } };
+        keepConnectionOnTimeout?: boolean;
     }) {
         super(options);
         this.setState('init');
