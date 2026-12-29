@@ -1,4 +1,4 @@
-import type { RegisterEntryType } from '../types';
+import type { DeviceSerialSettings, RegisterEntryType } from '../types';
 
 /**
  * Register types whose value is carried as a text string at the ioBroker state boundary and is
@@ -538,4 +538,31 @@ export function writeValue(type: RegisterEntryType, value: number | string, len?
             throw new Error(`Invalid type: ${type}`);
     }
     return buffer;
+}
+
+/**
+ * Serial settings of one device from the configuration (`deviceTimeouts`). An empty or invalid value is left out, so
+ * the global setting applies.
+ *
+ * @param raw entry of the device, numbers can be strings
+ */
+export function parseDeviceSerialSettings(raw: unknown): DeviceSerialSettings {
+    const entry = (raw || {}) as Record<string, unknown>;
+    const result: DeviceSerialSettings = {};
+    const baudRate = Number(entry.baudRate);
+    if (Number.isInteger(baudRate) && baudRate > 0) {
+        result.baudRate = baudRate;
+    }
+    const dataBits = Number(entry.dataBits);
+    if ([5, 6, 7, 8].includes(dataBits)) {
+        result.dataBits = dataBits as DeviceSerialSettings['dataBits'];
+    }
+    const stopBits = Number(entry.stopBits);
+    if ([1, 1.5, 2].includes(stopBits)) {
+        result.stopBits = stopBits as DeviceSerialSettings['stopBits'];
+    }
+    if (['none', 'even', 'mark', 'odd', 'space'].includes(entry.parity as string)) {
+        result.parity = entry.parity as DeviceSerialSettings['parity'];
+    }
+    return result;
 }

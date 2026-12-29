@@ -162,6 +162,14 @@ export type ProxyDevice = {
     holdingRegs: DeviceProxyOption;
 };
 
+/** Serial settings of one device on a bus with devices that use different ones. Missing: the global setting */
+export interface DeviceSerialSettings {
+    baudRate?: number;
+    dataBits?: 5 | 6 | 7 | 8;
+    stopBits?: 1 | 1.5 | 2;
+    parity?: 'none' | 'even' | 'mark' | 'odd' | 'space';
+}
+
 export interface Options {
     config: {
         type: ModbusTransport;
@@ -187,8 +195,9 @@ export interface Options {
         /**
          * Per-device settings, keyed by Modbus device/unit ID (issue #605).
          * `timeout` overrides the global `timeout`, `waitTime` overrides the global `waitTime` for that device.
+         * Serial master: the serial settings override the ones of `serial` for that device.
          */
-        deviceTimeouts?: { [deviceId: number]: { timeout?: number; waitTime?: number } };
+        deviceTimeouts?: { [deviceId: number]: { timeout?: number; waitTime?: number } & DeviceSerialSettings };
 
         /** Proxy mode: poll as master AND expose the polled data via a built-in Modbus TCP slave server */
         proxy?: boolean;
@@ -547,6 +556,7 @@ export interface ModbusAdapterConfig extends ioBroker.AdapterConfig {
     /**
      * Per-device settings, keyed by Modbus device/unit ID (issue #605).
      * Only used in master mode with `multiDeviceId`; `timeout`/`waitTime` override the global values for the given device.
+     * The serial settings do the same for a serial master.
      */
-    deviceTimeouts?: { [deviceId: string]: { timeout?: number; waitTime?: number } };
+    deviceTimeouts?: { [deviceId: string]: { timeout?: number; waitTime?: number } & DeviceSerialSettings };
 }

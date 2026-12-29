@@ -7,7 +7,7 @@ import tsv2registers from './convert';
 
 import { Master } from './lib/Master'; // Get common adapter utils
 import Slave from './lib/Slave'; // Get common adapter utils
-import { stringRegisterTypes, variableLengthStringTypes } from './lib/common';
+import { parseDeviceSerialSettings, stringRegisterTypes, variableLengthStringTypes } from './lib/common';
 
 /** Characters that are forbidden in object IDs, the same as `FORBIDDEN_CHARS` of js-controller */
 const FORBIDDEN_CHARS = /[^._\-/ :!#$%&()+=@^{}|~\p{Ll}\p{Lu}\p{Nd}]+/gu;
@@ -718,10 +718,10 @@ export default class ModbusAdapter extends Adapter {
         if (!options.config.slave) {
             options.config.multiDeviceId = params.multiDeviceId === true || params.multiDeviceId === 'true';
 
-            // Per-device settings (issue #605): { [deviceId]: { timeout?, waitTime? } }
+            // Per-device settings (issue #605): { [deviceId]: { timeout?, waitTime?, baudRate?, dataBits?, stopBits?, parity? } }
             const rawTimeouts = this.config.deviceTimeouts;
             if (rawTimeouts && typeof rawTimeouts === 'object') {
-                const map: { [deviceId: number]: { timeout?: number; waitTime?: number } } = {};
+                const map: NonNullable<Modbus.Options['config']['deviceTimeouts']> = {};
                 for (const key of Object.keys(rawTimeouts)) {
                     const id = parseInt(key, 10);
                     if (isNaN(id)) {
@@ -730,14 +730,16 @@ export default class ModbusAdapter extends Adapter {
                     const entry = rawTimeouts[key] as { timeout?: number | string; waitTime?: number | string };
                     const timeout = parseInt(entry?.timeout as string, 10);
                     const waitTime = parseInt(entry?.waitTime as string, 10);
-                    const parsed: { timeout?: number; waitTime?: number } = {};
+                    const parsed: (typeof map)[number] = options.config.multiDeviceId
+                        ? parseDeviceSerialSettings(rawTimeouts[key])
+                        : {};
                     if (!isNaN(timeout) && timeout > 0) {
                         parsed.timeout = timeout;
                     }
                     if (!isNaN(waitTime) && waitTime >= 0) {
                         parsed.waitTime = waitTime;
                     }
-                    if (parsed.timeout !== undefined || parsed.waitTime !== undefined) {
+                    if (Object.keys(parsed).length) {
                         map[id] = parsed;
                     }
                 }
