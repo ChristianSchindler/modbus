@@ -325,6 +325,25 @@ describe('Master with keepConnectionOnTimeout (issue #832)', function () {
         assert.ok(gateway.connections() >= 2, 'expected a reconnect');
         assert.ok(warnings.some(w => /No device answers anymore, reconnecting/.test(w)));
     });
+
+    it('polls a unit that is back after the reconnect, while the one before it is still silent', async () => {
+        const silent = [1, 3];
+        const gateway = await startGateway({ silent });
+        server = gateway.server;
+        const adapter = makeFakeAdapter([]);
+        const states: string[] = [];
+        adapter.setState = ((id: string) => states.push(id)) as unknown as typeof adapter.setState;
+        master = new Master(makeOptions(gateway.port, [1, 3], true), adapter);
+        master.start();
+
+        const deadline = Date.now() + 4000;
+        while (gateway.connections() < 2 && Date.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        silent.pop();
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        assert.ok(states.includes('holdingRegisters.3.83'), 'unit 3 was not polled');
+    });
 });
 
 describe('error in a response handler (issue #831)', function () {

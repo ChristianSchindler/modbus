@@ -129,6 +129,8 @@ export class Master {
     /**
      * A timeout fails only its request, the connection stays open (issue #832). Only over TCP, SSL and
      * UDP with the transaction ID checked: there a late answer to the timed out request is dropped.
+     * Always on over serial with several devices, else a silent one blocks the devices after it
+     * (ioBroker.modbus issue #432).
      */
     private readonly keepConnectionOnTimeout: boolean;
     /**
@@ -153,8 +155,10 @@ export class Master {
         const type = options.config.type;
         const transactionIdChecked =
             (type === 'tcp' || type === 'udp' || type === 'tcp-ssl') && !options.config.ignoreTransactionId;
-        this.keepConnectionOnTimeout = !!options.config.keepConnectionOnTimeout && transactionIdChecked;
-        if (options.config.keepConnectionOnTimeout && !transactionIdChecked) {
+        this.keepConnectionOnTimeout =
+            (!!options.config.keepConnectionOnTimeout && transactionIdChecked) ||
+            (type === 'serial' && this.deviceIds.length > 1);
+        if (options.config.keepConnectionOnTimeout && !this.keepConnectionOnTimeout) {
             adapter.log.warn(
                 options.config.ignoreTransactionId
                     ? '"keepConnectionOnTimeout" is ignored together with "ignoreTransactionId": a late answer could be taken for the next request'
@@ -311,6 +315,7 @@ export class Master {
                     timeout: options.config.timeout,
                     deviceTimeouts: options.config.deviceTimeouts,
                     unitId: options.config.multiDeviceId ? undefined : options.config.defaultDeviceId,
+                    keepConnectionOnTimeout: this.keepConnectionOnTimeout,
                 });
             } catch (e) {
                 adapter.log.error(`Cannot open port "${serial.comName}" [${serial.baudRate || 9600}]: ${e}`);

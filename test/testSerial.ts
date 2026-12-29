@@ -77,9 +77,37 @@ describe('serial', function () {
         master = undefined;
     });
 
+    /** A second device for `startMaster`, with the holding register 10 */
+    const noRegisters = { deviceId: 2, blocks: [], config: [] };
+    const device2 = {
+        disInputs: noRegisters,
+        coils: noRegisters,
+        inputRegs: noRegisters,
+        holdingRegs: {
+            deviceId: 2,
+            blocks: [{ start: 10, count: 1, startIndex: 0, endIndex: 1 }],
+            config: [
+                {
+                    deviceId: 2,
+                    address: 10,
+                    _address: 10,
+                    type: 'uint16be',
+                    len: 1,
+                    factor: 1,
+                    offset: 0,
+                    id: 'holdingRegisters.2.10',
+                    fullId: 'modbus.0.holdingRegisters.2.10',
+                    poll: true,
+                },
+            ],
+        },
+    };
+
     /** Master that polls the holding registers 10 and 20, each in a block of its own, and its open port */
     async function startMaster(
         onWrite: FakeSerialPort['onWrite'],
+        extraConfig: Record<string, unknown> = {},
+        extraDevices: Record<number, unknown> = {},
     ): Promise<{ client: any; states: Record<string, unknown[]> }> {
         const states: Record<string, unknown[]> = {};
         const adapter = {
@@ -108,7 +136,7 @@ describe('serial', function () {
         const empty = { deviceId: 1, blocks: [], config: [] };
         master = new Master(
             {
-                config: { type: 'serial', serial: { comName: 'fake' }, timeout: 500, poll: 30, round: 1, recon: 1000 },
+                config: { type: 'serial', serial: { comName: 'fake' }, timeout: 500, poll: 30, round: 1, recon: 1000, ...extraConfig },
                 devices: {
                     1: {
                         disInputs: empty,
@@ -125,6 +153,7 @@ describe('serial', function () {
                             config,
                         },
                     },
+                    ...extraDevices,
                 },
                 objects: {},
             } as unknown as Options,
@@ -172,6 +201,75 @@ describe('serial', function () {
         await wait(300);
         assert.deepStrictEqual([...new Set(states['holdingRegisters.10'])], [10]);
         assert.deepStrictEqual([...new Set(states['holdingRegisters.20'])], [20]);
+    });
+
+    /** Answers for the units in `alive`: every register has its address as value */
+    const answerFor =
+        (alive: number[], ports?: Set<FakeSerialPort>): FakeSerialPort['onWrite'] =>
+        (frame, port) => {
+            ports?.add(port);
+            if (alive.includes(frame[0])) {
+                setTimeout(() => port.emit('data', rtu(frame[0], 3, 2, 0, frame.readUInt16BE(2))), 2);
+            }
+        };
+
+    for (const [silent, alive] of [
+        [1, 2],
+        [2, 1],
+    ]) {
+        it(`master: polls device ${alive} while device ${silent} is silent`, async () => {
+            const ports = new Set<FakeSerialPort>();
+            const { states } = await startMaster(
+                answerFor([alive], ports),
+                { timeout: 50, multiDeviceId: true },
+                { 2: device2 },
+            );
+            const port = FakeSerialPort.last;
+            await wait(1200);
+            const values = states[alive === 1 ? 'holdingRegisters.10' : 'holdingRegisters.2.10'];
+            assert.ok(values?.length > 0, 'the device was not polled');
+            assert.ok((states['info.pollTime'] || []).length > 0);
+            assert.strictEqual(FakeSerialPort.last, port, 'the port was opened again');
+            assert.strictEqual(port!.isOpen, true, 'the port was closed');
+        });
+    }
+
+    for (const late of [30, 250]) {
+        it(`master: does not take an answer that is ${late} ms late for the next request`, async () => {
+            let first = true;
+            const { client, states } = await startMaster(
+                (frame, port) => {
+                    // every register has its address as value
+                    const address = frame.readUInt16BE(2);
+                    const isLate = address === 99 && first;
+                    first &&= !isLate;
+                    // the next answer takes long enough for the late one to come before it
+                    const delay = isLate ? 300 + late : late + 20;
+                    setTimeout(() => port.emit('data', rtu(frame[0], 3, 2, 0, address)), delay);
+                },
+                { timeout: 300, multiDeviceId: true },
+                { 2: device2 },
+            );
+            await wait(200);
+            await assert.rejects(client.readHoldingRegisters(1, 99, 1), /timeout/);
+            assert.deepStrictEqual((await client.readHoldingRegisters(1, 20, 1)).register, [20]);
+            await wait(600);
+            assert.deepStrictEqual([...new Set(states['holdingRegisters.10'])], [10]);
+            assert.deepStrictEqual([...new Set(states['holdingRegisters.20'])], [20]);
+        });
+    }
+
+    it('master: polls every device again after no device answered', async () => {
+        const { states } = await startMaster(() => {}, { timeout: 50, recon: 50, multiDeviceId: true }, { 2: device2 });
+        const port = FakeSerialPort.last;
+        // both are silent: the master reconnects
+        while (FakeSerialPort.last === port) {
+            await wait(5);
+        }
+        // only device 2 is back
+        FakeSerialPort.last!.onWrite = answerFor([2]);
+        await wait(700);
+        assert.ok(states['holdingRegisters.2.10']?.length > 0, 'device 2 was not polled');
     });
 
     const requests: [string, Buffer][] = [
